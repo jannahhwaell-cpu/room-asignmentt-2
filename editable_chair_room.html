@@ -1,0 +1,396 @@
+
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Editable 3D Chair Room</title>
+  <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
+  <style>
+    body {
+      margin: 0;
+      font-family: Arial, sans-serif;
+    }
+    #editor {
+      position: fixed;
+      z-index: 10;
+      top: 12px;
+      left: 12px;
+      width: 280px;
+      max-height: 90vh;
+      overflow-y: auto;
+      background: white;
+      padding: 16px;
+      border-radius: 12px;
+      box-shadow: 0 4px 15px #0003;
+    }
+    h2 { font-size: 20px; }
+    label {
+      display: block;
+      margin-top: 12px;
+      font-size: 13px;
+      font-weight: bold;
+    }
+    input, select {
+      width: 100%;
+      margin-top: 5px;
+    }
+    input[type=color] { height: 38px; }
+    button {
+      padding: 10px;
+      margin-top: 10px;
+      border: none;
+      border-radius: 7px;
+      background: #315f60;
+      color: white;
+      cursor: pointer;
+    }
+    button.danger { background: #a7433d; }
+    .buttons {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+  </style>
+</head>
+
+<body>
+
+<div id="editor">
+  <h2>3D Chair Editor</h2>
+
+  <label>Select Chair</label>
+  <select id="chairSelect"></select>
+
+  <label>Change Chair Color</label>
+  <input type="color" id="chairColor" value="#D94B45">
+
+  <label>Move Left / Right (X)</label>
+  <input type="range" id="posX"
+    min="-2.2" max="2.2" step="0.1" value="0">
+
+  <label>Move Forward / Backward (Z)</label>
+  <input type="range" id="posZ"
+    min="-3.6" max="0.8" step="0.1" value="-2">
+
+  <label>Rotate Chair</label>
+  <input type="range" id="rotation"
+    min="0" max="360" step="5" value="0">
+
+  <div class="buttons">
+    <button id="addChair">+ Add Chair</button>
+    <button id="duplicate">Duplicate</button>
+    <button id="deleteChair" class="danger">Delete</button>
+    <button id="reset">Reset Positions</button>
+  </div>
+
+  <p id="count">1 chair in the room</p>
+  <p style="font-size:12px">
+    Select a chair and use the controls to edit it.
+    Use your mouse to look around and WASD to move the camera.
+  </p>
+</div>
+
+<a-scene background="color: #D9E8F0"
+         renderer="antialias: true">
+
+  <!-- ROOM FLOOR -->
+  <a-box position="0 -0.05 -2"
+    width="5" height="0.1" depth="4"
+    color="#D8C2A8"></a-box>
+
+  <!-- BACK WALL -->
+  <a-box position="0 1.5 -4"
+    width="5" height="3" depth="0.1"
+    color="#E7DFD2"></a-box>
+
+  <!-- SIDE WALLS -->
+  <a-box position="-2.5 1.5 -2"
+    width="0.1" height="3" depth="4"
+    color="#C5D0C9"></a-box>
+
+  <a-box position="2.5 1.5 -2"
+    width="0.1" height="3" depth="4"
+    color="#C5D0C9"></a-box>
+
+  <!-- CHAIRS CONTAINER -->
+  <a-entity id="chairs"></a-entity>
+
+  <!-- LIGHTING -->
+  <a-entity light="type: ambient; intensity: 0.8"></a-entity>
+  <a-entity light="type: directional; intensity: 0.7"
+    position="-2 5 3"></a-entity>
+
+  <!-- CAMERA -->
+  <a-camera position="0 1.6 2.5"
+    look-controls
+    wasd-controls="acceleration: 18">
+  </a-camera>
+
+</a-scene>
+
+<script>
+const chairGroup = document.querySelector('#chairs');
+const select = document.querySelector('#chairSelect');
+
+const colorInput = document.querySelector('#chairColor');
+const xInput = document.querySelector('#posX');
+const zInput = document.querySelector('#posZ');
+const rotInput = document.querySelector('#rotation');
+
+let nextId = 1;
+let selectedId = null;
+
+// CREATE CHAIR
+function makeChair(x=0, z=-2,
+                   color='#D94B45', rotation=0) {
+
+  const id = nextId++;
+
+  const chair = document.createElement('a-entity');
+
+  chair.setAttribute('id', 'chair-' + id);
+  chair.dataset.chairId = id;
+  chair.dataset.color = color;
+
+  chair.setAttribute('position', `${x} 0 ${z}`);
+  chair.setAttribute('rotation', `0 ${rotation} 0`);
+
+  // CHAIR PARTS
+  const parts = [
+    {p:'0 0.5 0', s:'1 0.1 1'},
+    {p:'0 1 -0.45', s:'1 1 0.1'},
+    {p:'-0.4 0.25 -0.4', s:'0.1 0.5 0.1'},
+    {p:'0.4 0.25 -0.4', s:'0.1 0.5 0.1'},
+    {p:'-0.4 0.25 0.4', s:'0.1 0.5 0.1'},
+    {p:'0.4 0.25 0.4', s:'0.1 0.5 0.1'}
+  ];
+
+  parts.forEach((part, index) => {
+
+    const piece = document.createElement('a-box');
+
+    piece.setAttribute('position', part.p);
+    piece.setAttribute('scale', part.s);
+
+    piece.setAttribute(
+      'color',
+      index < 2 ? color : shadeColor(color, -12)
+    );
+
+    piece.classList.add('chair-part');
+
+    chair.appendChild(piece);
+  });
+
+  chair.addEventListener('click', () => chooseChair(id));
+
+  chairGroup.appendChild(chair);
+
+  const option = document.createElement('option');
+  option.value = id;
+  option.textContent = 'Chair ' + id;
+
+  select.appendChild(option);
+
+  chooseChair(id);
+  updateCount();
+
+  return chair;
+}
+
+// DARKER COLOR FOR CHAIR LEGS
+function shadeColor(hex, percent) {
+
+  const n = parseInt(hex.slice(1), 16);
+
+  const r = Math.max(0, Math.min(255,
+    (n >> 16) + percent));
+
+  const g = Math.max(0, Math.min(255,
+    ((n >> 8) & 255) + percent));
+
+  const b = Math.max(0, Math.min(255,
+    (n & 255) + percent));
+
+  return '#' + [r,g,b]
+    .map(v => v.toString(16).padStart(2,'0'))
+    .join('');
+}
+
+// SELECT CHAIR
+function chooseChair(id) {
+
+  const chair = document.querySelector('#chair-' + id);
+
+  if (!chair) return;
+
+  selectedId = id;
+  select.value = id;
+
+  colorInput.value = chair.dataset.color;
+
+  const p = chair.getAttribute('position');
+  const r = chair.getAttribute('rotation');
+
+  xInput.value = p.x;
+  zInput.value = p.z;
+  rotInput.value = r.y;
+}
+
+// GET SELECTED CHAIR
+function selectedChair() {
+
+  if (selectedId === null) return null;
+
+  return document.querySelector('#chair-' + selectedId);
+}
+
+// UPDATE CHAIR COLOR
+colorInput.addEventListener('input', () => {
+
+  const chair = selectedChair();
+
+  if (!chair) return;
+
+  chair.dataset.color = colorInput.value;
+
+  chair.querySelectorAll('.chair-part').forEach((part, i) => {
+
+    part.setAttribute(
+      'color',
+      i < 2
+        ? colorInput.value
+        : shadeColor(colorInput.value, -12)
+    );
+
+  });
+});
+
+// MOVE AND ROTATE CHAIR
+function updatePosition() {
+
+  const chair = selectedChair();
+
+  if (!chair) return;
+
+  chair.setAttribute(
+    'position',
+    `${xInput.value} 0 ${zInput.value}`
+  );
+
+  chair.setAttribute(
+    'rotation',
+    `0 ${rotInput.value} 0`
+  );
+}
+
+xInput.addEventListener('input', updatePosition);
+zInput.addEventListener('input', updatePosition);
+rotInput.addEventListener('input', updatePosition);
+
+// ADD NEW CHAIR
+document.querySelector('#addChair')
+.addEventListener('click', () => {
+
+  const offset = (chairGroup.children.length % 4) * 0.35;
+
+  makeChair(
+    Math.max(-2.1, Math.min(2.1, offset)),
+    -2 + offset,
+    colorInput.value,
+    0
+  );
+
+});
+
+// DUPLICATE CHAIR
+document.querySelector('#duplicate')
+.addEventListener('click', () => {
+
+  const chair = selectedChair();
+
+  if (!chair) return;
+
+  const p = chair.getAttribute('position');
+  const r = chair.getAttribute('rotation');
+
+  makeChair(
+    Math.min(2.1, p.x + 0.35),
+    Math.min(0.7, p.z + 0.35),
+    chair.dataset.color,
+    r.y
+  );
+
+});
+
+// DELETE CHAIR
+document.querySelector('#deleteChair')
+.addEventListener('click', () => {
+
+  const chair = selectedChair();
+
+  if (!chair) return;
+
+  const oldId = selectedId;
+
+  chair.remove();
+
+  const option = select.querySelector(
+    `option[value="${oldId}"]`
+  );
+
+  if (option) option.remove();
+
+  const next = chairGroup.querySelector('a-entity');
+
+  if (next) {
+    chooseChair(Number(next.dataset.chairId));
+  } else {
+    selectedId = null;
+  }
+
+  updateCount();
+
+});
+
+// RESET POSITIONS
+document.querySelector('#reset')
+.addEventListener('click', () => {
+
+  [...chairGroup.children].forEach((chair, i) => {
+
+    chair.setAttribute(
+      'position',
+      `${i === 0 ? 0 : ((i % 3) - 1) * 1.2} 0 ${-2 + Math.floor(i / 3) * 1.1}`
+    );
+
+    chair.setAttribute('rotation', '0 0 0');
+
+  });
+
+  if (selectedChair()) chooseChair(selectedId);
+
+});
+
+// UPDATE CHAIR COUNT
+function updateCount() {
+
+  const count = chairGroup.children.length;
+
+  document.querySelector('#count').textContent =
+    `${count} chair${count === 1 ? '' : 's'} in the room`;
+}
+
+// SELECT FROM DROPDOWN
+select.addEventListener('change', () => {
+  chooseChair(Number(select.value));
+});
+
+// CREATE FIRST CHAIR
+makeChair();
+
+</script>
+
+</body>
+</html>
